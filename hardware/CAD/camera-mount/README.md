@@ -1,0 +1,3 @@
+# Arducam fixed upright mount
+
+Original 1.8 mm pilot version was too tight in the physical print. Revised 2.1 mm nominal holes are being tried with M2x6 screws; fit and retention not verified. 2.3 mm clearance version intended for nuts; check available thread length and nut access. 21 x 12.5 mm nominal mounting pattern; verify actual camera. STL and editable OpenSCAD files included. PLA, 0.2 mm layers, 3 walls, 20% infill, base flat, no supports as initial slicer settings. Inspect slicer preview. Ribbon at top is permitted mechanically if clear of the mount and gently routed, but flips image axes relative to original guidance assumption. Secure to chassis and verify orientation before movement.
