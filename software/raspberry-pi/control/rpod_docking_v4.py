@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""RPOD v4: supervised vision-to-encoder approach prototype.
+Keeps v3 camera pose and bearing guidance; uses existing wheel PI firmware.
+Preview by default. Terminal travel is opt-in and limited. No capture sensor.
+The 0.0391 m tag model is an empirical scale correction, not a physical tag size.
+"""
+import argparse
+import csv
+import math
+import re
+import time
+from datetime import datetime
+from pathlib import Path
+
+DOCK_DEPTH = 0.005  # measured lens-to-tag depth when physically docked, m
+HANDOFF_DEPTH = 0.20  # v3 observed reliable vision threshold, m
+METRES_PER_COUNT = math.pi * 0.070 / 1440  # nominal diameter / encoder resolution
+
+def guidance(z, bearing, stop_depth):
+    """Positive camera bearing means tag to the robot's right (aligned camera assumed)."""
+    if z <= stop_depth:
+        return None, 'Stand-off reached'
+    if not (0 < z <= 3.0) or abs(bearing) > 20:
+        return None, 'Outside validated approach envelope'
+    base = 15 if z > stop_depth + 0.20 else 12
+    turn = max(-(base-10), min(base-10, 0.30*bearing))
+    return (round(base+turn), round(base-turn)), 'Approach'
+
+
+def search_command(diagnostic, enabled, misses, searches, limit, last_z, stop):
+    """Search only for an absent tag, not for rejected/invalid pose measurements."""
+    if not enabled or diagnostic != "No tag detected":
+        return None, "STOP/no movement", False
+    if last_z is not None and last_z <= stop + 0.15:
+        return None, "Near stand-off: STOP/no blind search", False
+    if searches >= limit:
+        return None, "Search pulse limit reached: STOP", False
+    if misses < 2:
+        return None, "Waiting for second missing frame", True
+    # Forward-only firmware: left wheel driven, right wheel commanded zero.
+    return (15, 0), "SEARCH RIGHT (300 ms)", True
+
+def read_pose(camera, detect, cv2, np, obj, K, dist, camera_roll):
+    frame = camera.capture_array()
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    corners, ids, _ = detect(gray)
+    if ids is None:
+        return None, "No tag detected"
+    if 0 not in ids.flatten():
+        return None, f"Detected IDs {ids.flatten().tolist()}, but not ID 0"
+    i = np.flatnonzero(ids.flatten() == 0)[0]
+    pts = np.ascontiguousarray(corners[i].reshape(4, 2), dtype=np.float32)
+    ok, rv, tv = cv2.solvePnP(obj, pts, K, dist, flags=cv2.SOLVEPNP_IPPE_SQUARE)
+    if not ok or not np.isfinite(tv).all() or not np.isfinite(rv).all():
+        return None, "ID 0 detected, pose solver failed"
+    x, y, z = map(float, tv.reshape(3))
+    if z <= 0:
+        return None, "ID 0 detected, invalid depth"
+    proj, _ = cv2.projectPoints(obj, rv, tv, K, dist)
+    rms = float(np.sqrt(np.mean(np.sum((proj.reshape(4,2)-pts)**2, axis=1))))
+    if not math.isfinite(rms) or rms > 3.0:
+        return None, f"ID 0 detected, rejected reprojection error {rms:.2f} px"
+    # Preserve native image/calibration coordinates; correct physical roll after PnP.
+    if camera_roll == 180:
+        x, y = -x, -y
+    return (x, y, z, math.degrees(math.atan2(x,z)), rms), "OK"
+
+
+def open_controller():
+    import serial
+    from serial.tools import list_ports
+    ports = [p.device for p in list_ports.comports() if (p.vid,p.pid)==(0x1a86,0x7523)]
+    if len(ports) != 1:
+        raise RuntimeError(f'Expected one CH340 Arduino, found {ports}')
+    s = serial.Serial(ports[0],115200,timeout=0.1,write_timeout=0.5)
+    try:
+        end = time.monotonic()+5
+        while time.monotonic()<end:
+            if s.readline().decode(errors='replace').strip() == 'RPOD WHEEL PI BENCH READY':
+                s.write(b'S\n')
+                end2=time.monotonic()+1.5
+                while time.monotonic()<end2:
+                    if s.readline().decode(errors='replace').strip()=='STOPPED':
+                        return s
+                break
+        raise RuntimeError('Firmware or stop handshake failed')
+    except BaseException:
+        s.close()
+        raise
+
+
+
+def read_counts(s):
+    """C queries cumulative counts without resetting them, per bench logs."""
+    s.write(b'C\n')
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline:
+        line = s.readline().decode(errors='replace').strip()
+        if line.startswith(('FAULT', 'ERROR', 'BUSY')):
+            raise RuntimeError(line)
+        match = re.fullmatch(r'COUNTS L=(-?\d+) R=(-?\d+)', line)
+        if match:
+            return tuple(map(int, match.groups()))
+    raise RuntimeError('No valid encoder count response')
+
+
+def pulse(s, left, right):
+    """Keep the verified 300 ms firmware command; require completion and motion."""
+    if not (0 <= left <= 20 and 0 <= right <= 20 and (left or right)):
+        raise RuntimeError('Unsafe wheel command')
+    if any(0 < rpm < 10 for rpm in (left, right)):
+        raise RuntimeError('Wheel target below validated limit')
+    before = read_counts(s)
+    s.write(f'V {left} {right} 300\n'.encode('ascii'))
+    end = time.monotonic() + 2.0
+    started = False
+    samples = 0
+    while time.monotonic() < end:
+        line = s.readline().decode(errors='replace').strip()
+        if line == 'START':
+            started = True
+        elif line.startswith(('FAULT', 'ERROR', 'BUSY')):
+            raise RuntimeError(line)
+        elif line.startswith('DATA,') and started:
+            fields = line.split(',')
+            if len(fields) != 12:
+                raise RuntimeError('Malformed wheel telemetry')
+            samples += 1
+        elif line == 'DONE STOPPED' and started:
+            break
+    else:
+        raise RuntimeError('No valid completion response')
+    if samples == 0:
+        raise RuntimeError('No wheel telemetry during pulse')
+    time.sleep(.35)  # let the robot settle before measuring cumulative counts
+    after = read_counts(s)
+    dl, dr = (after[0]-before[0], after[1]-before[1])
+    if any(rpm > 0 and dn <= 0 for rpm, dn in zip((left, right), (dl, dr))):
+        raise RuntimeError(f'No forward encoder motion: L={dl}, R={dr}')
+    if max(abs(dl), abs(dr)) > 300:
+        raise RuntimeError(f'Implausible encoder delta: L={dl}, R={dr}')
+    return dl, dr
+
+
+def handoff_ok(pose):
+    if pose is None:
+        return False
+    x, y, z, bearing, rms = pose
+    return (all(math.isfinite(v) for v in pose) and
+            .18 <= z <= .20 and abs(x) <= .010 and abs(y) <= .025
+            and abs(bearing) <= 3 and rms <= 2.0)
+
+
+def terminal_goal(poses, cap):
+    """Three stationary observations must agree before committing to dead reckoning."""
+    if len(poses) != 3 or not all(handoff_ok(p) for p in poses):
+        raise RuntimeError('Terminal handoff rejected: depth, bearing or pose quality')
+    depths = [p[2] for p in poses]
+    if max(depths)-min(depths) > .005:
+        raise RuntimeError('Terminal handoff rejected: inconsistent depth')
+    z = sorted(depths)[1]
+    return z, min(cap, z-DOCK_DEPTH)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--camera-roll', type=int, choices=[0,180], default=180)
+    p.add_argument('--tag-size', type=float, default=.0391)
+    p.add_argument('--preview-seconds', type=float, default=10)
+    p.add_argument('--arm', action='store_true')
+    p.add_argument('--search-right', action='store_true')
+    p.add_argument('--max-search-pulses', type=int, choices=range(1,9), default=8)
+    p.add_argument('--max-pulses', type=int, choices=range(1,26), default=25,
+                   help='Maximum vision and search pulses, separate from terminal budget')
+    p.add_argument('--terminal-limit', type=float, default=0.0,
+                   help='Maximum encoder travel in metres; 0 disables terminal movement')
+    p.add_argument('--calibration', type=Path, default=Path.home()/'ArduCam/Calibration/camera_640x480_constrained.npz')
+    a = p.parse_args()
+    if not (1 <= a.preview_seconds <= 300 and .03 <= a.tag_size <= .5 and 0 <= a.terminal_limit <= .20):
+        p.error('Invalid preview duration, tag size or terminal travel cap')
+    import cv2
+    import numpy as np
+    from picamera2 import Picamera2
+    with np.load(a.calibration) as cal:
+        K, dist = cal['K'].copy(), cal['dist'].copy()
+        if (int(cal['width']), int(cal['height'])) != (640,480):
+            raise RuntimeError('Calibration must be 640x480')
+    aruco = cv2.aruco
+    dictionary = aruco.getPredefinedDictionary(aruco.DICT_APRILTAG_36h11)
+    detect = aruco.ArucoDetector(dictionary).detectMarkers if hasattr(aruco,'ArucoDetector') else lambda im: aruco.detectMarkers(im,dictionary)
+    h = a.tag_size/2
+    obj = np.array([[-h,h,0],[h,h,0],[h,-h,0],[-h,-h,0]],np.float32)
+    camera = Picamera2()
+    s = None
+    running = False
+    f = None
+    try:
+        camera.configure(camera.create_preview_configuration(main={'size':(640,480),'format':'RGB888'}))
+        camera.start(); running=True; time.sleep(2)
+        if a.arm:
+            s = open_controller()
+            print('Arduino handshake OK. Clear floor; target secured; switch accessible.')
+            print(f'Terminal travel cap: {a.terminal_limit:.3f} m. No capture sensor.')
+            if input('Turn motor board ON only if ready; type ARM to proceed: ').strip() != 'ARM':
+                return
+        else:
+            print('PREVIEW ONLY: no serial connection, no motor commands.')
+        folder = Path.home()/'RPOD/control/logs'
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder/datetime.now().strftime('docking_v4_%Y%m%d_%H%M%S.csv')
+        f = path.open('x', newline='')
+        writer = csv.writer(f)
+        writer.writerow(['time_s','state','pulse','x_m','y_m','z_m','bearing_deg','reproj_px','rpm_L_cmd','rpm_R_cmd','delta_L','delta_R','step_m','terminal_travel_m','reason'])
+        print('Log:', path, flush=True)
+        start = time.monotonic()
+        deadline = start + (90 if a.arm else a.preview_seconds)
+        k = searches = misses = 0
+        last_z = None
+        outcome = 'TIME_LIMIT'
+        def log(state, index, pose=None, cmd=None, counts=None, travel=None, reason=''):
+            step = sum(counts)*METRES_PER_COUNT/2 if counts is not None else ''
+            writer.writerow([round(time.monotonic()-start,3),state,index,
+                             *(pose or ['']*5),*(cmd or ['']*2),
+                             *(counts if counts is not None else ['']*2),step,
+                             travel if travel is not None else '',reason])
+            f.flush()
+        def get_pose():
+            return read_pose(camera, detect, cv2, np, obj, K, dist, a.camera_roll)
+        while time.monotonic() < deadline:
+            pose, diagnostic = get_pose()
+            if pose is None:
+                misses = misses+1 if diagnostic == 'No tag detected' else 0
+                # Only search BEFORE first acquisition. No blind search after loss.
+                cmd, reason, can_continue = search_command(diagnostic,a.search_right and last_z is None,misses,searches,a.max_search_pulses,last_z,HANDOFF_DEPTH)
+                print(f'SEARCH/STOP: {diagnostic}. {reason} | {cmd}',flush=True)
+                log('SEARCH',k,cmd=cmd,reason=reason)
+                if a.arm:
+                    if not can_continue:
+                        outcome='VISION_LOST_OR_SEARCH_LIMIT'; break
+                    if cmd is not None:
+                        if k >= a.max_pulses:
+                            outcome='VISION_PULSE_LIMIT'; break
+                        k+=1; searches+=1
+                        counts=pulse(s,*cmd)
+                        log('SEARCH_PULSE',k,cmd=cmd,counts=counts)
+                    else:
+                        time.sleep(.3)
+                else:
+                    time.sleep(.3)
+                continue
+            misses=0
+            x,y,z,bearing,rms=pose
+            last_z=z
+            cmd,reason=guidance(z,bearing,HANDOFF_DEPTH)
+            print(f'VISION X={x:+.3f} Y={y:+.3f} Z={z:.3f} m bearing={bearing:+.1f} deg RMS={rms:.2f} px | {reason} | {cmd}',flush=True)
+            log('VISION',k,pose,cmd,reason=reason)
+            if z <= HANDOFF_DEPTH:
+                # Remain stationary and confirm the vision pose before any blind travel.
+                poses=[pose]
+                for _ in range(2):
+                    time.sleep(.3)
+                    nxt, diag=get_pose()
+                    poses.append(nxt)
+                    log('HANDOFF_CHECK',k,nxt,reason=diag)
+                try:
+                    z0, goal=terminal_goal(poses,a.terminal_limit)
+                except RuntimeError as exc:
+                    print(exc,flush=True)
+                    outcome='HANDOFF_REJECTED'; break
+                print(f'HANDOFF accepted: Z={z0:.3f} m; requested terminal travel={goal:.3f} m',flush=True)
+                log('HANDOFF',k,pose,travel=0,reason=f'goal_m={goal:.5f}')
+                if not a.arm or goal <= 0:
+                    outcome='HANDOFF_PREVIEW' if not a.arm else 'STANDOFF_ONLY'; break
+                # Straight, bounded terminal motion; no inference of capture from a stall.
+                travel=0.0
+                diff=0.0
+                for j in range(1,26):
+                    if time.monotonic() >= deadline:
+                        outcome='TIME_LIMIT'; break
+                    # Avoid starting another pulse if remaining budget is less than a
+                    # conservative nominal full pulse (~13.2 mm at 12 RPM).
+                    if goal-travel < .014:
+                        outcome='TERMINAL_BUDGET_REACHED_CAPTURE_UNVERIFIED'; break
+                    counts=pulse(s,12,12)
+                    step=sum(counts)*METRES_PER_COUNT/2
+                    travel+=step
+                    diff+=(counts[1]-counts[0])*METRES_PER_COUNT
+                    print(f'TERMINAL {j}: dL={counts[0]} dR={counts[1]} step={step*100:.2f} cm travel={travel*100:.2f}/{goal*100:.2f} cm remaining_est={(z0-DOCK_DEPTH-travel)*100:.2f} cm',flush=True)
+                    log('TERMINAL',j,cmd=(12,12),counts=counts,travel=travel)
+                    if abs(diff) > .015:
+                        outcome='TERMINAL_WHEEL_IMBALANCE'; break
+                    if step > .020:
+                        outcome='TERMINAL_UNEXPECTED_MOTION'; break
+                    if travel >= goal:
+                        outcome='TERMINAL_BUDGET_REACHED_CAPTURE_UNVERIFIED'; break
+                else:
+                    outcome='TERMINAL_PULSE_LIMIT'
+                print(f'Estimated terminal travel: {travel:.4f} m; wheel distance difference: {diff:.4f} m',flush=True)
+                break
+            if not a.arm:
+                time.sleep(.3); continue
+            if cmd is None:
+                outcome='OUTSIDE_APPROACH_ENVELOPE'; break
+            if k >= a.max_pulses:
+                outcome='VISION_PULSE_LIMIT'; break
+            k+=1
+            counts=pulse(s,*cmd)
+            log('APPROACH_PULSE',k,pose,cmd,counts)
+        print('RESULT:',outcome,flush=True)
+        log('STOP',k,reason=outcome)
+        print('Motion complete or aborted. Verify magnetic capture physically; no automatic confirmation.')
+    except KeyboardInterrupt:
+        print('Interrupted by operator.')
+    except Exception as exc:
+        print(f'ABORT: {exc}. Switch motor board OFF.',flush=True)
+        if f is not None:
+            log('ABORT',0,reason=str(exc))
+    finally:
+        if s is not None:
+            try: s.write(b'S\n')
+            except Exception: print('Stop delivery failed; switch motor board OFF immediately.')
+            s.close()
+        if f is not None: f.close()
+        if running: camera.stop()
+        print('Keep motor board OFF when not testing.')
+
+
+if __name__=='__main__':
+    main()
