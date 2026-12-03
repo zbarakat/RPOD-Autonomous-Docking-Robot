@@ -1,0 +1,9 @@
+Terminal travel cap: 0.280 m. Range allowance: 0.035 m. No capture sensor.
+Keep still. IMU warm-up 60 seconds...
+Stationary gyro calibration 10 seconds...
+Gyro bias -1.8409 deg/s | noise 0.0208 deg/s
+Arduino and calibrated IMU ready.
+Log: /home/robot/RPOD/control/logs/docking_v4_5_imu_20261201_034613.csv
+VISION X=-0.008 Y=-0.001 Z=0.434 m bearing=-1.0 deg RMS=0.34 px | Approach | (12, 12)
+ABORT: No forward encoder motion: L=0, R=0. Switch motor board OFF.
+STOP acknowledged.

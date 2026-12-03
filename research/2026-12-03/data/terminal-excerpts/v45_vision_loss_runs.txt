@@ -1,0 +1,58 @@
+Terminal travel cap: 0.280 m. Range allowance: 0.035 m. No capture sensor.
+Keep still. IMU warm-up 60 seconds...
+Stationary gyro calibration 10 seconds...
+Gyro bias -1.8838 deg/s | noise 0.0196 deg/s
+Arduino and calibrated IMU ready.
+Log: /home/robot/RPOD/control/logs/docking_v4_5_imu_20261201_040121.csv
+VISION X=-0.008 Y=-0.004 Z=0.478 m bearing=-1.0 deg RMS=0.48 px | Approach | (12, 12)
+VISION X=-0.036 Y=-0.004 Z=0.470 m bearing=-4.4 deg RMS=0.20 px | Approach | (11, 13)
+VISION X=-0.053 Y=-0.003 Z=0.456 m bearing=-6.6 deg RMS=0.44 px | Approach | (10, 14)
+VISION X=-0.058 Y=-0.002 Z=0.442 m bearing=-7.5 deg RMS=0.65 px | Approach | (10, 14)
+VISION X=-0.065 Y=-0.001 Z=0.431 m bearing=-8.6 deg RMS=0.54 px | Approach | (10, 14)
+SEARCH/STOP: No tag detected. STOP/no movement | None
+RESULT: VISION_LOST_OR_SEARCH_LIMIT
+STOP acknowledged.
+Terminal travel cap: 0.280 m. Range allowance: 0.035 m. No capture sensor.
+Keep still. IMU warm-up 60 seconds...
+Stationary gyro calibration 10 seconds...
+Gyro bias -1.8812 deg/s | noise 0.0206 deg/s
+Arduino and calibrated IMU ready.
+Log: /home/robot/RPOD/control/logs/docking_v4_5_imu_20261201_040338.csv
+VISION X=+0.005 Y=-0.000 Z=0.472 m bearing=+0.6 deg RMS=0.30 px | Approach | (12, 12)
+VISION X=-0.002 Y=+0.002 Z=0.463 m bearing=-0.3 deg RMS=0.65 px | Approach | (12, 12)
+VISION X=-0.009 Y=+0.001 Z=0.451 m bearing=-1.2 deg RMS=0.45 px | Approach | (12, 12)
+VISION X=-0.022 Y=+0.000 Z=0.441 m bearing=-2.9 deg RMS=0.62 px | Approach | (11, 13)
+VISION X=-0.031 Y=+0.000 Z=0.427 m bearing=-4.1 deg RMS=0.74 px | Approach | (11, 13)
+VISION X=-0.046 Y=-0.000 Z=0.413 m bearing=-6.4 deg RMS=0.65 px | Approach | (10, 14)
+VISION X=-0.056 Y=-0.000 Z=0.403 m bearing=-7.9 deg RMS=0.51 px | Approach | (10, 14)
+SEARCH/STOP: No tag detected. STOP/no movement | None
+RESULT: VISION_LOST_OR_SEARCH_LIMIT
+STOP acknowledged.
+Terminal travel cap: 0.280 m. Range allowance: 0.035 m. No capture sensor.
+Keep still. IMU warm-up 60 seconds...
+Stationary gyro calibration 10 seconds...
+Gyro bias -1.8688 deg/s | noise 0.0203 deg/s
+Arduino and calibrated IMU ready.
+Log: /home/robot/RPOD/control/logs/docking_v4_5_imu_20261201_040659.csv
+VISION X=+0.009 Y=-0.004 Z=0.514 m bearing=+1.0 deg RMS=0.22 px | Approach | (12, 12)
+VISION X=-0.007 Y=-0.005 Z=0.494 m bearing=-0.8 deg RMS=0.56 px | Approach | (12, 12)
+VISION X=-0.015 Y=-0.006 Z=0.484 m bearing=-1.8 deg RMS=0.34 px | Approach | (11, 13)
+VISION X=-0.016 Y=-0.005 Z=0.469 m bearing=-2.0 deg RMS=0.55 px | Approach | (11, 13)
+VISION X=-0.018 Y=-0.005 Z=0.456 m bearing=-2.3 deg RMS=0.34 px | Approach | (11, 13)
+VISION X=-0.020 Y=-0.004 Z=0.442 m bearing=-2.6 deg RMS=0.23 px | Approach | (11, 13)
+VISION X=-0.019 Y=-0.003 Z=0.428 m bearing=-2.5 deg RMS=0.76 px | Approach | (11, 13)
+VISION X=-0.012 Y=-0.001 Z=0.411 m bearing=-1.7 deg RMS=0.46 px | Approach | (11, 13)
+VISION X=-0.000 Y=+0.002 Z=0.397 m bearing=-0.1 deg RMS=0.80 px | Approach | (12, 12)
+VISION X=-0.001 Y=+0.003 Z=0.385 m bearing=-0.2 deg RMS=0.56 px | Approach | (12, 12)
+VISION X=-0.003 Y=+0.004 Z=0.372 m bearing=-0.5 deg RMS=0.81 px | Approach | (12, 12)
+VISION X=-0.004 Y=+0.004 Z=0.357 m bearing=-0.7 deg RMS=0.81 px | Approach | (12, 12)
+VISION X=-0.006 Y=+0.004 Z=0.344 m bearing=-1.1 deg RMS=0.69 px | Approach | (12, 12)
+VISION X=-0.009 Y=+0.003 Z=0.328 m bearing=-1.6 deg RMS=1.11 px | Approach | (12, 12)
+VISION X=-0.013 Y=+0.000 Z=0.313 m bearing=-2.4 deg RMS=0.89 px | Approach | (11, 13)
+VISION X=-0.016 Y=-0.002 Z=0.298 m bearing=-3.1 deg RMS=0.76 px | Approach | (11, 13)
+VISION X=-0.018 Y=-0.002 Z=0.284 m bearing=-3.7 deg RMS=1.22 px | Approach | (11, 13)
+VISION X=-0.024 Y=-0.001 Z=0.270 m bearing=-5.1 deg RMS=1.69 px | Approach | (10, 14)
+VISION X=-0.028 Y=+0.001 Z=0.258 m bearing=-6.3 deg RMS=0.79 px | Approach | (10, 14)
+SEARCH/STOP: No tag detected. STOP/no movement | None
+RESULT: VISION_LOST_OR_SEARCH_LIMIT
+STOP acknowledged.

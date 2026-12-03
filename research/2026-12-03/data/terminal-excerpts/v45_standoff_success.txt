@@ -1,0 +1,16 @@
+Terminal travel cap: 0.000 m. Range allowance: 0.000 m. No capture sensor.
+Keep still. IMU warm-up 60 seconds...
+Stationary gyro calibration 10 seconds...
+Gyro bias -1.8469 deg/s | noise 0.0206 deg/s
+Arduino and calibrated IMU ready.
+Log: /home/robot/RPOD/control/logs/docking_v4_5_imu_20261201_033408.csv
+VISION X=+0.012 Y=-0.007 Z=0.308 m bearing=+2.2 deg RMS=0.95 px | Approach | (13, 11)
+VISION X=+0.003 Y=-0.006 Z=0.298 m bearing=+0.6 deg RMS=0.55 px | Approach | (12, 12)
+VISION X=+0.002 Y=-0.006 Z=0.285 m bearing=+0.4 deg RMS=0.84 px | Approach | (12, 12)
+VISION X=+0.000 Y=-0.004 Z=0.274 m bearing=+0.1 deg RMS=0.95 px | Approach | (12, 12)
+VISION X=-0.002 Y=-0.002 Z=0.264 m bearing=-0.5 deg RMS=1.21 px | Approach | (12, 12)
+VISION X=-0.005 Y=+0.003 Z=0.250 m bearing=-1.3 deg RMS=1.04 px | Approach | (12, 12)
+VISION X=-0.006 Y=+0.003 Z=0.243 m bearing=-1.5 deg RMS=1.84 px | Stand-off reached | None
+HANDOFF accepted: Z=0.243 m; requested terminal travel=0.000 m
+RESULT: STANDOFF_ONLY
+STOP acknowledged.

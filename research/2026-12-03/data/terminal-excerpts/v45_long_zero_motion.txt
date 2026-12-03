@@ -1,0 +1,29 @@
+Terminal travel cap: 0.000 m. Range allowance: 0.000 m. No capture sensor.
+Keep still. IMU warm-up 60 seconds...
+Stationary gyro calibration 10 seconds...
+Gyro bias -1.8414 deg/s | noise 0.0207 deg/s
+Arduino and calibrated IMU ready.
+Log: /home/robot/RPOD/control/logs/docking_v4_5_imu_20261201_034150.csv
+VISION X=-0.058 Y=-0.002 Z=0.483 m bearing=-6.9 deg RMS=0.51 px | Approach | (10, 14)
+VISION X=-0.046 Y=-0.001 Z=0.475 m bearing=-5.5 deg RMS=0.38 px | Approach | (10, 14)
+VISION X=-0.031 Y=-0.002 Z=0.459 m bearing=-3.9 deg RMS=0.57 px | Approach | (11, 13)
+VISION X=-0.025 Y=-0.002 Z=0.448 m bearing=-3.2 deg RMS=0.77 px | Approach | (11, 13)
+VISION X=-0.021 Y=-0.002 Z=0.438 m bearing=-2.7 deg RMS=0.56 px | Approach | (11, 13)
+VISION X=-0.015 Y=-0.001 Z=0.426 m bearing=-2.0 deg RMS=0.49 px | Approach | (11, 13)
+VISION X=-0.011 Y=-0.001 Z=0.417 m bearing=-1.5 deg RMS=0.73 px | Approach | (12, 12)
+VISION X=-0.010 Y=-0.000 Z=0.404 m bearing=-1.5 deg RMS=0.26 px | Approach | (12, 12)
+VISION X=-0.012 Y=-0.000 Z=0.392 m bearing=-1.7 deg RMS=0.55 px | Approach | (11, 13)
+VISION X=-0.009 Y=+0.000 Z=0.379 m bearing=-1.4 deg RMS=0.71 px | Approach | (12, 12)
+VISION X=-0.010 Y=+0.001 Z=0.369 m bearing=-1.6 deg RMS=0.41 px | Approach | (12, 12)
+VISION X=-0.012 Y=+0.001 Z=0.356 m bearing=-1.9 deg RMS=0.88 px | Approach | (11, 13)
+VISION X=-0.008 Y=+0.001 Z=0.345 m bearing=-1.2 deg RMS=1.06 px | Approach | (12, 12)
+VISION X=-0.008 Y=+0.001 Z=0.333 m bearing=-1.4 deg RMS=0.54 px | Approach | (12, 12)
+VISION X=-0.009 Y=+0.001 Z=0.321 m bearing=-1.5 deg RMS=0.84 px | Approach | (12, 12)
+VISION X=-0.013 Y=-0.003 Z=0.306 m bearing=-2.5 deg RMS=0.96 px | Approach | (11, 13)
+VISION X=-0.009 Y=-0.002 Z=0.297 m bearing=-1.8 deg RMS=0.98 px | Approach | (11, 13)
+VISION X=-0.004 Y=-0.001 Z=0.285 m bearing=-0.8 deg RMS=0.99 px | Approach | (12, 12)
+VISION X=-0.002 Y=+0.001 Z=0.274 m bearing=-0.5 deg RMS=1.54 px | Approach | (12, 12)
+VISION X=+0.000 Y=+0.002 Z=0.262 m bearing=+0.0 deg RMS=1.84 px | Approach | (12, 12)
+VISION X=+0.000 Y=+0.002 Z=0.261 m bearing=+0.0 deg RMS=1.59 px | Approach | (12, 12)
+ABORT: No forward encoder motion: L=0, R=0. Switch motor board OFF.
+STOP acknowledged.

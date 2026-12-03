@@ -1,0 +1,199 @@
+/* RPOD forward-only wheel PI bench. Nano ATmega328P.
+   Reverse inhibited due to unresolved right DIR fault. Wheels raised only.
+   Existing verified pin assignments and quadrature decoder retained.
+   PWM ceiling 50/255; maximum run 2000 ms; no automatic restart.
+   Ramp assist R: 300 ms only; 10-14 RPM both wheels; higher underspeed P gain.
+   Same PWM ceiling; stop after 200 ms without forward encoder motion in R.
+   Experimental: use only after resolving any electrical overheating fault.
+*/
+#include <Arduino.h>
+#include <avr/interrupt.h>
+#include <util/atomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+const uint8_t L_DIR=7, L_PWM=5, R_DIR=9, R_PWM=6;
+const uint8_t L_A=2, L_B=4, R_A=3, R_B=8;
+const float COUNTS_PER_REV=1440.0f;
+const uint8_t MAX_PWM=50;
+const unsigned long SAMPLE_MS=100, MAX_RUN_MS=2000;
+const float KP=0.7f, KI=2.0f, RAMP_KP=1.2f;
+const unsigned long RAMP_STALL_MS=200;
+
+volatile int32_t leftCount = 0, rightCount = 0;
+volatile uint8_t lastL = 0, lastR = 0;
+// Index: old AB * 4 + new AB. B leading A gives positive counts.
+const int8_t quadrature[16] = {0,1,-1,0, -1,0,0,1, 1,0,0,-1, 0,-1,1,0};
+
+static inline void updateEncoders() {
+  uint8_t d = PIND, b = PINB;
+  uint8_t l = ((d & _BV(PD2)) ? 2 : 0) | ((d & _BV(PD4)) ? 1 : 0);
+  uint8_t r = ((d & _BV(PD3)) ? 2 : 0) | ((b & _BV(PB0)) ? 1 : 0);
+  leftCount += quadrature[(lastL << 2) | l];
+  rightCount += quadrature[(lastR << 2) | r];
+  lastL = l;
+  lastR = r;
+}
+ISR(PCINT2_vect) { updateEncoders(); }
+ISR(PCINT0_vect) { updateEncoders(); }
+
+void snapshot(int32_t &l, int32_t &r) {
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    l = leftCount;
+    r = rightCount;
+  }
+}
+
+
+char mode=0;
+int targetL=0, targetR=0;
+uint8_t pwmL=0, pwmR=0;
+float iL=0, iR=0;
+int32_t prevL=0, prevR=0;
+unsigned long startMs=0, lastMs=0, durationMs=0, lastMotionL=0, lastMotionR=0;
+char input[48];
+uint8_t inputLen=0;
+bool overflow=false;
+
+void applyPWM(uint8_t l, uint8_t r) {
+  pwmL=l; pwmR=r;
+  digitalWrite(L_DIR, LOW); digitalWrite(R_DIR, LOW);
+  analogWrite(L_PWM,l); analogWrite(R_PWM,r);
+}
+void stopMotors() {
+  applyPWM(0,0); mode=0; targetL=0; targetR=0; iL=0; iR=0;
+}
+float feedforward(int target, bool right) {
+  return target ? 10.0f + (right ? 1.0f : 0.8f)*target : 0.0f;
+}
+uint8_t bounded(float value) {
+  if (value<=0) return 0;
+  if (value>=MAX_PWM) return MAX_PWM;
+  return (uint8_t)(value+0.5f);
+}
+uint8_t piStep(int target, float rpm, float dt, float &integral, bool right, bool ramp) {
+  if (!target) { integral=0; return 0; }
+  float e=target-rpm;
+  float ff=feedforward(target,right);
+  float candidate=integral+KI*e*dt;
+  const float kp=(ramp && e>0) ? RAMP_KP : KP;
+  float raw=ff+kp*e+candidate;
+  // Conditional integration prevents windup against the PWM limits.
+  if ((raw>=0 && raw<=MAX_PWM) || (raw>MAX_PWM && e<0) || (raw<0 && e>0)) {
+    integral=candidate;
+  }
+  return bounded(ff+kp*e+integral);
+}
+void startRun(char m, int l, int r, unsigned long ms) {
+  stopMotors();
+  snapshot(prevL,prevR);
+  mode=m; targetL=l; targetR=r; durationMs=ms;
+  startMs=lastMs=lastMotionL=lastMotionR=millis();
+  if (m=='P') applyPWM(l,r);
+  else if (m=='R') {
+    // Starting from rest: include the proportional term immediately.
+    applyPWM(bounded(feedforward(l,false)+RAMP_KP*l),
+             bounded(feedforward(r,true)+RAMP_KP*r));
+  } else applyPWM(bounded(feedforward(l,false)),bounded(feedforward(r,true)));
+  Serial.println(F("START"));
+}
+void reportSample(unsigned long now, bool finalSample) {
+  unsigned long dt=now-lastMs;
+  if (!dt) return;
+  int32_t l,r; snapshot(l,r);
+  int32_t dl=l-prevL, dr=r-prevR;
+  prevL=l; prevR=r; lastMs=now;
+  float scale=60000.0f/(COUNTS_PER_REV*dt);
+  float rpmL=dl*scale, rpmR=dr*scale;
+  if (dl>0) lastMotionL=now;
+  if (dr>0) lastMotionR=now;
+  const unsigned long stallMs=(mode=='R') ? RAMP_STALL_MS : 500;
+  bool fault=(targetL>0 && dl < -5) || (targetR>0 && dr < -5) ||
+             (targetL>0 && now-lastMotionL>=stallMs) ||
+             (targetR>0 && now-lastMotionR>=stallMs);
+  // Record actual PWM used during the preceding sample interval.
+  char sampleMode=mode; int tL=targetL,tR=targetR;
+  uint8_t usedL=pwmL, usedR=pwmR;
+  if (fault || finalSample) stopMotors();
+  else if (mode=='V' || mode=='R') applyPWM(piStep(targetL,rpmL,dt/1000.0f,iL,false,mode=='R'),
+                               piStep(targetR,rpmR,dt/1000.0f,iR,true,mode=='R'));
+  Serial.print(F("DATA,")); Serial.print(now-startMs); Serial.print(',');
+  Serial.print(sampleMode); Serial.print(','); Serial.print(tL); Serial.print(',');
+  Serial.print(tR); Serial.print(','); Serial.print(dt); Serial.print(',');
+  Serial.print(dl); Serial.print(','); Serial.print(dr); Serial.print(',');
+  Serial.print(rpmL,2); Serial.print(','); Serial.print(rpmR,2); Serial.print(',');
+  Serial.print(usedL); Serial.print(','); Serial.println(usedR);
+  if (fault) Serial.println(F("FAULT ENCODER MOTION; STOPPED"));
+  else if (finalSample) Serial.println(F("DONE STOPPED"));
+}
+void serviceRun() {
+  if (!mode) return;
+  unsigned long now=millis();
+  bool expired=now-startMs>=durationMs;
+  if (expired || now-lastMs>=SAMPLE_MS) reportSample(now,expired);
+}
+void handleLine(char *line) {
+  if (!strcmp(line,"S")) { stopMotors(); Serial.println(F("STOPPED")); return; }
+  if (!strcmp(line,"C")) {
+    int32_t l,r; snapshot(l,r);
+    Serial.print(F("COUNTS L=")); Serial.print(l); Serial.print(F(" R=")); Serial.println(r); return;
+  }
+  if (mode) { Serial.println(F("BUSY")); return; }
+  char *m=strtok(line," ");
+  if (!m || strlen(m)!=1 || (*m!='P' && *m!='V' && *m!='R')) { Serial.println(F("ERROR COMMAND")); return; }
+  long values[3];
+  for (uint8_t k=0;k<3;k++) {
+    char *token=strtok(NULL," "), *end;
+    if (!token) { Serial.println(F("ERROR ARGUMENTS")); return; }
+    values[k]=strtol(token,&end,10);
+    if (*end || end==token) { Serial.println(F("ERROR ARGUMENTS")); return; }
+  }
+  if (strtok(NULL," ")) { Serial.println(F("ERROR ARGUMENTS")); return; }
+  // Ramp mode is intentionally narrower than ordinary velocity commands.
+  if (*m=='R' && (values[0]<10 || values[0]>14 || values[1]<10 || values[1]>14 || values[2]!=300)) {
+    Serial.println(F("ERROR RANGE")); return;
+  }
+  long limit=(*m=='P')?MAX_PWM:35;
+  if (values[0]<0 || values[0]>limit || values[1]<0 || values[1]>limit ||
+      (values[0]==0 && values[1]==0) || values[2]<300 || values[2]>MAX_RUN_MS ||
+      (*m=='V' && ((values[0]>0 && values[0]<10) || (values[1]>0 && values[1]<10)))) {
+    Serial.println(F("ERROR RANGE")); return;
+  }
+  startRun(*m,values[0],values[1],values[2]);
+}
+void setup() {
+  digitalWrite(L_PWM,LOW); digitalWrite(R_PWM,LOW);
+  digitalWrite(L_DIR,LOW); digitalWrite(R_DIR,LOW);
+  pinMode(L_PWM,OUTPUT); pinMode(R_PWM,OUTPUT);
+  pinMode(L_DIR,OUTPUT); pinMode(R_DIR,OUTPUT);
+  stopMotors();
+  // Pololu board normally provides external encoder pull-ups to its 5V VREG.
+  pinMode(L_A, INPUT); pinMode(L_B, INPUT);
+  pinMode(R_A, INPUT); pinMode(R_B, INPUT);
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    uint8_t d = PIND, b = PINB;
+    lastL = ((d & _BV(PD2)) ? 2 : 0) | ((d & _BV(PD4)) ? 1 : 0);
+    lastR = ((d & _BV(PD3)) ? 2 : 0) | ((b & _BV(PB0)) ? 1 : 0);
+    PCMSK2 |= _BV(PCINT18) | _BV(PCINT19) | _BV(PCINT20);
+    PCMSK0 |= _BV(PCINT0);
+    PCIFR = _BV(PCIF2) | _BV(PCIF0);
+    PCICR |= _BV(PCIE2) | _BV(PCIE0);
+  }
+  Serial.begin(115200);
+  Serial.println(F("RPOD WHEEL PI RAMP READY"));
+}
+void loop() {
+  serviceRun();
+  if (Serial.available()) {
+    char c=Serial.read();
+    if (c=='\r') return;
+    if (c=='\n') {
+      if (overflow) { stopMotors(); Serial.println(F("ERROR INPUT OVERFLOW; STOPPED")); }
+      else if (inputLen) { input[inputLen]='\0'; handleLine(input); }
+      inputLen=0; overflow=false;
+    } else if (!overflow) {
+      if (inputLen<sizeof(input)-1) input[inputLen++]=c;
+      else { overflow=true; stopMotors(); }
+    }
+  }
+}
